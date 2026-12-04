@@ -1,52 +1,64 @@
-const form = document.querySelector('#task-form');
-const input = document.querySelector('#task-name');
-const list = document.querySelector('#task-list');
-const message = document.querySelector('#message');
-
+const $ = id => document.getElementById(id);
+const form = $('task-form'), nameInput = $('task-name'), description = $('task-description'), due = $('task-due');
+const list = $('task-list'), message = $('message'), save = $('save'), cancel = $('cancel');
+let editing = null, busy = false;
 async function request(url, options = {}) {
   const response = await fetch(url, options);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  if (response.status === 204) return null;
-  return response.json();
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detail = body?.detail;
+    throw new Error(Array.isArray(detail) ? detail.map(x => x.msg).join('; ') : typeof detail === 'string' ? detail : `HTTP ${response.status}`);
+  }
+  return response.status === 204 ? null : response.json();
 }
-
+function parseDate(value) {
+  if (!value) return null;
+  // SQLite may return UTC timestamps without an explicit offset.
+  const date = new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + 'Z');
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+function displayDate(value) { return parseDate(value)?.toLocaleString() || 'Not set'; }
+function localInput(value) {
+  const d = parseDate(value); if (!d) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+function element(tag, text, cls) { const e = document.createElement(tag); e.textContent = text; if(cls) e.className = cls; return e; }
+function resetForm() { editing = null; form.reset(); $('form-title').textContent = 'New task'; save.textContent = 'Add task'; cancel.hidden = true; }
+function editTask(task) {
+  if(busy) return;
+  editing = task.id; nameInput.value = task.name; description.value = task.description || ''; due.value = localInput(task.due_date);
+  $('form-title').textContent = 'Edit task'; save.textContent = 'Save changes'; cancel.hidden = false; nameInput.focus(); form.scrollIntoView({block:'nearest'});
+}
 async function loadTasks() {
-  try {
-    message.textContent = '';
-    const tasks = await request('/tasks');
-    list.replaceChildren();
-    for (const task of tasks) {
-      const item = document.createElement('li');
-      const label = document.createElement('span');
-      label.textContent = task.name;
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.textContent = 'Delete';
-      remove.addEventListener('click', async () => {
-        try {
-          await request(`/tasks/${task.id}`, { method: 'DELETE' });
-          await loadTasks();
-        } catch (error) { message.textContent = `Could not delete task: ${error.message}`; }
-      });
-      item.append(label, remove);
-      list.append(item);
-    }
-  } catch (error) { message.textContent = `Could not load tasks: ${error.message}`; }
+  const tasks = await request('/tasks'); list.replaceChildren(); $('count').textContent = `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`;
+  if (!tasks.length) list.append(element('li','No tasks yet. Add your first task above.','empty'));
+  for (const task of tasks) {
+    const item = element('li','','task');
+    item.append(element('h3',task.name));
+    if(task.description) item.append(element('p',task.description,'description'));
+    item.append(element('p',`Created: ${displayDate(task.date_created)}`,'meta'),element('p',`Due: ${displayDate(task.due_date)}`,'meta'));
+    const actions = element('div','','actions');
+    const edit = element('button','Edit','secondary'); edit.type='button'; edit.onclick=()=>editTask(task);
+    const remove = element('button','Delete','danger'); remove.type='button';
+    remove.onclick=async()=>{
+      if(busy || !confirm(`Delete “${task.name}”?`)) return;
+      busy=true; remove.disabled=true; save.disabled=true;
+      try { await request(`/tasks/${task.id}`,{method:'DELETE'}); if(editing===task.id) resetForm(); await loadTasks(); message.textContent='Task deleted.'; }
+      catch(e){message.textContent=`Could not delete or refresh tasks: ${e.message}`;}
+      finally{busy=false;remove.disabled=false;save.disabled=false;}
+    };
+    actions.append(edit,remove); item.append(actions); list.append(item);
+  }
 }
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const name = input.value.trim();
-  if (!name) return;
-  try {
-    await request('/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
-    });
-    input.value = '';
-    await loadTasks();
-  } catch (error) { message.textContent = `Could not create task: ${error.message}`; }
-});
-
-loadTasks();
+cancel.onclick=()=>{if(!busy)resetForm();};
+form.onsubmit=async event=>{
+  event.preventDefault(); if(busy)return;
+  const name=nameInput.value.trim(); if(!name){message.textContent='Enter a task name.';return;}
+  const isEdit=editing!==null;
+  const data={name,description:description.value.trim(),due_date:due.value?new Date(due.value).toISOString():null};
+  busy=true;save.disabled=true;cancel.disabled=true;
+  try{await request(isEdit?`/tasks/${editing}`:'/tasks',{method:isEdit?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});resetForm();await loadTasks();message.textContent=isEdit?'Task updated.':'Task added.';}
+  catch(e){message.textContent=`Could not save or refresh tasks: ${e.message}`;}
+  finally{busy=false;save.disabled=false;cancel.disabled=false;}
+};
+loadTasks().catch(e=>{message.textContent=`Could not load tasks: ${e.message}`;});

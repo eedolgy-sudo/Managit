@@ -38,16 +38,16 @@ class TaskDB(Base):
 
     notifications: Mapped[list["Notification"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
-    )
+    )'''
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id"),
         nullable=False
     )
 
-    user: Mapped["User"] = relationship(
+    user: Mapped["UserDB"] = relationship(
         back_populates="tasks"
-    )'''
+    )
 
 
 '''class NotificationDB(Base):
@@ -67,7 +67,7 @@ class TaskDB(Base):
 
     task: Mapped["Task"] = relationship(
         back_populates="notifications"
-    )
+    )'''
 
 
 class UserDB(Base):
@@ -86,6 +86,6 @@ class UserDB(Base):
     email: Mapped[str] = mapped_column(nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(nullable=False)
 
-    tasks: Mapped[list["Task"]] = relationship(
+    tasks: Mapped[list["TaskDB"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
-    )'''
+    )

@@ -32,9 +32,9 @@ class TaskUpdate(BaseModel):
     due_date: datetime | None = None
 
 
-'''class User(BaseModel):
+class User(BaseModel):
     username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     surname: str= Field(default='')
     email: EmailStr
-    password: SecretStr'''
+    password: SecretStr

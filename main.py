@@ -1,13 +1,18 @@
 import uvicorn
-from fastapi import FastAPI, HTTPException
-from schemas import TaskCreate, TaskRead, TaskUpdate#, User, Notification
+from typing import Annotated
+from fastapi import Depends, FastAPI, HTTPException
+from schemas import TaskCreate, TaskRead, User #, Notification
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
-from database_crud import (delete_data, select_tasks, select_task, add_data,
-                           update_data)
-from database_models import TaskDB
+from fastapi.responses import FileResponse
+from fastapi.security import OAuth2PasswordBearer
+from database import (db_delete_task, db_select_tasks, db_select_task,
+                      db_add_data, db_update_task)
+from database import TaskDB, UserDB
 
 app = FastAPI()
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 global_temp_list = []
 
@@ -20,14 +25,19 @@ app.mount(
 )
 
 
+@app.get("/")
+async def home():
+    return FileResponse(FRONTEND / "index.html")
+
+
 @app.get("/tasks", response_model=list[TaskRead])
-async def get_tasks():
-    return select_tasks()
+async def get_tasks(token: Annotated[str, Depends(oauth2_scheme)]):
+    return db_select_tasks()
 
 
 @app.get("/tasks/{task_id}")
-async def get_task(task_id: int):
-    task = select_task(task_id)
+async def get_task(task_id: int, token: Annotated[str, Depends(oauth2_scheme)]):
+    task = db_select_task(task_id)
 
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -36,16 +46,16 @@ async def get_task(task_id: int):
 
 
 @app.post("/tasks")
-async def create_task(task: TaskCreate):
+async def create_task(task: TaskCreate, token: Annotated[str, Depends(oauth2_scheme)]):
     new_task = TaskDB(**task.model_dump())
-    add_data([new_task])
+    db_add_data([new_task])
     return 'Task ' + task.name + ' created successfully'
 
 
 @app.patch("/tasks/{task_id}")
-def update_task(task_id: int, task: TaskCreate):
+def update_task(task_id: int, task: TaskCreate, token: Annotated[str, Depends(oauth2_scheme)]):
     changes = task.model_dump(exclude_unset=True)
-    updated = update_data(TaskDB, task_id, changes)
+    updated = update_task(user_id, task_id, changes)
 
     if not updated:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -54,8 +64,8 @@ def update_task(task_id: int, task: TaskCreate):
 
 
 @app.delete("/tasks/{task_id}")
-def delete_task(task_id: int):
-    deleted = delete_data(TaskDB, task_id)
+def delete_task(task_id: int, token: Annotated[str, Depends(oauth2_scheme)]):
+    deleted = delete_task(user_id, task_id)
 
     if not deleted:
         raise HTTPException(status_code=404, detail="Task not found")
